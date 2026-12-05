@@ -23,6 +23,10 @@ COLOR_ERROR = 0xEF4444
 VERIFIED_TRADER_THRESHOLD = 1
 VIP_TRADER_THRESHOLD = 10
 STATS_REFRESH_COOLDOWN_SEC = 360
+DISBOARD_BOT_ID = 302050872383242240
+DISBOARD_COOLDOWN_SEC = 7200
+BUMP_WAIT_MINUTES_RE = re.compile(r"(\d+)\s+minutes?", re.IGNORECASE)
+ROLE_MENTION_OR_ID_RE = re.compile(r"(?:<@&)?(\d{15,22})>?")
 
 MENTION_OR_ID_RE = re.compile(r"^(?:<@!?(\d{15,22})>|(\d{15,22}))$")
 AMOUNT_CURRENCY_RE = re.compile(
@@ -1152,11 +1156,83 @@ class TicketUnlockView(ui.View):
         await interaction.response.send_modal(TicketVouchModal(default_target=default_target))
 
 
+def _clean_role_text(name: str) -> str:
+    """Normalize a Discord role name by stripping symbols/emojis and collapsing spaces."""
+    cleaned = re.sub(r"[^a-z0-9\s/&-]+", " ", name.lower())
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
+def resolve_bump_ping_roles(guild: discord.Guild, reminder_cfg: dict | None = None) -> list[discord.Role]:
+    """Resolve the @Owner, @Executive, @Senior Moderator, and @Moderator roles for bump pings."""
+    if reminder_cfg and reminder_cfg.get("role_ids"):
+        custom_roles: list[discord.Role] = []
+        for raw_id in str(reminder_cfg["role_ids"]).split(","):
+            raw_id = raw_id.strip()
+            if raw_id.isdigit():
+                role = guild.get_role(int(raw_id))
+                if role and role not in custom_roles and not role.is_default():
+                    custom_roles.append(role)
+        if custom_roles:
+            return custom_roles
+
+    matched: list[discord.Role] = []
+    seen_ids: set[int] = set()
+
+    def _add(role: discord.Role | None) -> None:
+        if role and role.id not in seen_ids and not role.is_default():
+            seen_ids.add(role.id)
+            matched.append(role)
+
+    normalized = [(r, _clean_role_text(r.name)) for r in guild.roles if not r.is_default()]
+    settings = db.get_settings(guild.id)
+
+    # 1) @Owner (prefer exact configured owner role or role name containing 'owner')
+    if settings.get("owner_role_id"):
+        _add(guild.get_role(settings["owner_role_id"]))
+    for role, cname in normalized:
+        if re.search(r"\bowner\b", cname):
+            _add(role)
+
+    # 2) @Executive
+    for role, cname in normalized:
+        if "executive" in cname:
+            _add(role)
+
+    # 3) @Senior Moderator
+    for role, cname in normalized:
+        if "senior moderator" in cname or "senior mod" in cname:
+            _add(role)
+
+    # 4) @Moderator (excluding senior moderator so both match cleanly without duplicate filtering issues)
+    for role, cname in normalized:
+        if re.search(r"\bmoderator\b", cname) and "senior" not in cname:
+            _add(role)
+
+    return matched
+
+
+def _extract_disboard_text(message: discord.Message) -> str:
+    """Gather readable text from a Disboard bot message and its embeds."""
+    parts = [message.content or ""]
+    for emb in message.embeds:
+        if emb.title:
+            parts.append(emb.title)
+        if emb.description:
+            parts.append(emb.description)
+        for field in emb.fields:
+            if field.name:
+                parts.append(field.name)
+            if field.value:
+                parts.append(field.value)
+    return " ".join(parts).lower().strip()
+
+
 class TrustBridgeBot(commands.Bot):
     """Custom Discord bot powering TrustBridge Escrow vouches and communications."""
 
     def __init__(self) -> None:
         intents = discord.Intents.default()
+        intents.message_content = True
         super().__init__(command_prefix="!", intents=intents, help_command=None)
         self.last_stats_sync: dict[int, float] = {}
         self.pending_stats_tasks: dict[int, asyncio.Task] = {}
@@ -1175,7 +1251,67 @@ class TrustBridgeBot(commands.Bot):
         await self.change_presence(status=discord.Status.online, activity=activity)
         if not self.stats_refresh_loop.is_running():
             self.stats_refresh_loop.start()
+        if not self.bump_reminder_loop.is_running():
+            self.bump_reminder_loop.start()
         print(f"Logged in as {self.user} (ID: {self.user.id}) — {len(self.guilds)} server(s)")
+
+    async def on_message(self, message: discord.Message) -> None:
+        if message.guild and message.author.id == DISBOARD_BOT_ID:
+            await self._handle_disboard_message(message)
+        await self.process_commands(message)
+
+    async def _handle_disboard_message(self, message: discord.Message) -> None:
+        guild = message.guild
+        if not guild:
+            return
+        cfg = db.get_bump_reminder(guild.id)
+        if cfg and not cfg.get("enabled", 1):
+            return
+
+        now_ts = int(time.time())
+        text_blob = _extract_disboard_text(message)
+        meta = getattr(message, "interaction_metadata", None)
+        bumper_id = meta.user.id if meta and getattr(meta, "user", None) else None
+
+        is_success = False
+        wait_minutes: int | None = None
+
+        if text_blob:
+            if "bump done" in text_blob or "bumped" in text_blob or ":thumbsup:" in text_blob or "👍" in text_blob:
+                is_success = True
+            elif "please wait" in text_blob or "until the server can be bumped" in text_blob:
+                m = BUMP_WAIT_MINUTES_RE.search(text_blob)
+                if m:
+                    wait_minutes = max(1, min(120, int(m.group(1))))
+        elif meta and getattr(meta, "type", None) == discord.InteractionType.application_command:
+            # Fallback if Message Content Intent is disabled and embed text is empty
+            is_success = True
+
+        if is_success:
+            next_ts = now_ts + DISBOARD_COOLDOWN_SEC
+            updated_cfg = db.record_bump_event(
+                guild.id,
+                message.channel.id,
+                next_bump_at=next_ts,
+                bumped_at=now_ts,
+                user_id=bumper_id,
+            )
+            roles = resolve_bump_ping_roles(guild, updated_cfg)
+            roles_label = " ".join(r.name for r in roles) if roles else "Staff"
+            try:
+                await message.channel.send(
+                    f"✅ **Disboard bump recorded!** Next reminder <t:{next_ts}:R> "
+                    f"(will ping **{roles_label}**)."
+                )
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+        elif wait_minutes is not None and (not cfg or cfg.get("reminded", 1) == 1):
+            next_ts = now_ts + wait_minutes * 60
+            db.record_bump_event(
+                guild.id,
+                message.channel.id,
+                next_bump_at=next_ts,
+            )
 
     @tasks.loop(minutes=10)
     async def stats_refresh_loop(self) -> None:
@@ -1184,6 +1320,44 @@ class TrustBridgeBot(commands.Bot):
 
     @stats_refresh_loop.before_loop
     async def _before_stats_loop(self) -> None:
+        await self.wait_until_ready()
+
+    @tasks.loop(seconds=30)
+    async def bump_reminder_loop(self) -> None:
+        now_ts = int(time.time())
+        for row in db.get_due_bump_reminders(now_ts):
+            guild_id = row["guild_id"]
+            db.mark_bump_reminded(guild_id)
+            guild = self.get_guild(guild_id)
+            if not guild:
+                continue
+            channel_id = row.get("channel_id")
+            channel = guild.get_channel(channel_id) if channel_id else None
+            if not isinstance(channel, discord.TextChannel):
+                continue
+            roles = resolve_bump_ping_roles(guild, row)
+            mentions = " ".join(r.mention for r in roles) if roles else "@here"
+            embed = make_embed(
+                title="⏰ Disboard Bump Ready!",
+                description=(
+                    "The 2-hour Disboard cooldown has expired.\n"
+                    "Run **`/bump`** in this channel to keep **Trust Bridge** at the top of Disboard!"
+                ),
+                color=COLOR_EMERALD,
+                guild=guild,
+                footer_text="TrustBridge Auto Bump Reminder",
+            )
+            try:
+                await channel.send(
+                    content=mentions,
+                    embed=embed,
+                    allowed_mentions=discord.AllowedMentions(roles=True, everyone=False, users=False),
+                )
+            except (discord.Forbidden, discord.HTTPException):
+                pass
+
+    @bump_reminder_loop.before_loop
+    async def _before_bump_loop(self) -> None:
         await self.wait_until_ready()
 
 
@@ -2084,6 +2258,104 @@ async def remove_stats_channels_cmd(interaction: discord.Interaction) -> None:
                     pass
     db.set_stats_channels(guild.id, None, None, None, None)
     await interaction.followup.send(f"🗑️ Removed **{removed}** stats channel(s)/category.", ephemeral=True)
+
+
+@bot.tree.command(name="set-bump-reminder", description="[Owner] Configure the Disboard 2h bump reminder channel and ping roles.")
+@app_commands.default_permissions(administrator=True)
+@app_commands.describe(
+    enabled="Enable or disable automatic 2h Disboard bump reminders (default: True)",
+    channel="Channel where bump reminders should be sent (defaults to channel where /bump was run)",
+    roles="Optional: paste @Role mentions or IDs, or type 'auto' for @Owner @Executive @Senior Moderator @Moderator",
+)
+async def set_bump_reminder_cmd(
+    interaction: discord.Interaction,
+    enabled: bool = True,
+    channel: discord.TextChannel | None = None,
+    roles: str | None = None,
+) -> None:
+    if not await require_owner(interaction):
+        return
+    guild = interaction.guild
+    parsed_role_ids: list[int] | None = None
+    clear_roles = False
+
+    if roles is not None:
+        raw_roles = roles.strip()
+        if raw_roles.lower() in {"auto", "default", "reset"}:
+            clear_roles = True
+        else:
+            found_ids: list[int] = []
+            for m in ROLE_MENTION_OR_ID_RE.finditer(raw_roles):
+                rid = int(m.group(1))
+                role_obj = guild.get_role(rid)
+                if role_obj and rid not in found_ids and not role_obj.is_default():
+                    found_ids.append(rid)
+            if not found_ids:
+                await interaction.response.send_message(
+                    "❌ No valid roles found in `roles`. Paste `@Role` mentions or type `auto`.",
+                    ephemeral=True,
+                )
+                return
+            parsed_role_ids = found_ids
+
+    cfg = db.configure_bump_reminder(
+        guild.id,
+        enabled=enabled,
+        channel_id=channel.id if channel else None,
+        role_ids=parsed_role_ids,
+        clear_roles=clear_roles,
+    )
+    resolved_roles = resolve_bump_ping_roles(guild, cfg)
+    roles_display = ", ".join(r.mention for r in resolved_roles) if resolved_roles else "None matched (`@Owner`, `@Executive`, `@Senior Moderator`, `@Moderator`)"
+    ch_id = cfg.get("channel_id")
+    ch_display = f"<#{ch_id}>" if ch_id else "Auto-detect on next `/bump`"
+    state_label = "ENABLED" if cfg.get("enabled", 1) else "DISABLED"
+
+    await interaction.response.send_message(
+        f"✅ **Disboard Bump Reminder `{state_label}`**\n"
+        f"• **Channel:** {ch_display}\n"
+        f"• **Ping Roles:** {roles_display}",
+        ephemeral=True,
+    )
+
+
+@bot.tree.command(name="bump-status", description="Check the Disboard 2h bump cooldown and reminder configuration.")
+async def bump_status_cmd(interaction: discord.Interaction) -> None:
+    guild = interaction.guild
+    if not guild:
+        return
+    cfg = db.get_bump_reminder(guild.id)
+    now_ts = int(time.time())
+    resolved_roles = resolve_bump_ping_roles(guild, cfg)
+    roles_display = ", ".join(r.mention for r in resolved_roles) if resolved_roles else "No matching staff roles found"
+
+    if not cfg or not cfg.get("next_bump_at"):
+        desc = (
+            "No `/bump` recorded yet since reminder tracking was enabled.\n"
+            "Run Disboard's **`/bump`** once in your bot commands channel and the 2-hour timer will start automatically."
+        )
+    else:
+        next_ts = cfg["next_bump_at"]
+        if next_ts <= now_ts:
+            countdown = "**Ready now!** Run `/bump`!"
+        else:
+            countdown = f"<t:{next_ts}:R> (at <t:{next_ts}:t>)"
+        ch_display = f"<#{cfg['channel_id']}>" if cfg.get("channel_id") else "Not set"
+        desc = (
+            f"**Status:** {'Enabled' if cfg.get('enabled', 1) else 'Disabled'}\n"
+            f"**Next Bump:** {countdown}\n"
+            f"**Reminder Channel:** {ch_display}\n"
+            f"**Roles Pinged:** {roles_display}"
+        )
+
+    embed = make_embed(
+        title="⏱️ Disboard Bump Tracker",
+        description=desc,
+        color=COLOR_EMERALD,
+        guild=guild,
+        footer_text="TrustBridge Auto Bump Reminder",
+    )
+    await interaction.response.send_message(embed=embed, ephemeral=True)
 
 
 @bot.tree.command(name="delete-vouch", description="[Owner] Remove a fraudulent or mistaken vouch by its ID.")

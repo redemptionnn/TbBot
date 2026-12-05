@@ -14,6 +14,8 @@ Official reputation, escrow utility, verification, and administration Discord bo
   - Automatic `Verified Trader` (1+ verified deal) and `VIP Trader` (10+ verified deals) role assignment.
   - Official Middleman verifier (`/verify-mm`) showing verified collateral & accepted payment methods.
   - Built-in escrow fee calculator (`/fee-calc`) matching `trstbrdg.live`.
+- **Disboard 2h Bump Reminder (`/set-bump-reminder`, `/bump-status`)**
+  - Automatically detects successful Disboard `/bump` responses, tracks the 2-hour cooldown persistently in SQLite (survives Railway restarts), and pings `@Owner`, `@Executive`, `@Senior Moderator`, and `@Moderator` as soon as the cooldown expires.
 - **Owner / Admin Controls & Console**
   - Secret admin panel (`/vouch-console`) with persistent modal workflows and `/custom-vouch`.
   - Branded messaging (`/say`, `/embed`) and live locked server stats voice channels (`/setup-stats-channels`, `/refresh-stats`, `/remove-stats-channels`).
@@ -47,6 +49,7 @@ Official reputation, escrow utility, verification, and administration Discord bo
 | `/verify-mm <user_or_id>` | Verify if a user or Discord ID is an Official TrustBridge Middleman. |
 | `/check-user [user]` | Inspect a member's Discord account age, server tenure, and trade history. |
 | `/fee-calc <amount>` | Calculate the official TrustBridge escrow fee for a given EUR amount. |
+| `/bump-status` | Check the remaining Disboard 2h bump cooldown and reminder roles. |
 
 ### Middleman Commands
 | Command | Description |
@@ -74,6 +77,7 @@ Official reputation, escrow utility, verification, and administration Discord bo
 | `/setup-stats-channels` | Create top locked server stats channels. |
 | `/refresh-stats` | Force an immediate refresh of the server stats channels. |
 | `/remove-stats-channels` | Remove server stats channels and disable auto-updates. |
+| `/set-bump-reminder` | Configure the Disboard 2h bump reminder channel, status, and ping roles. |
 | `/delete-vouch <vouch_id>` | Remove a specific vouch from SQLite and Discord. |
 | `/reset-user-vouches` | Clear all vouches for a user from DB, stats, and Discord messages. |
 | `/reset-all-vouches <confirm>` | Reset all server vouches (`confirm: RESET`). |
@@ -124,7 +128,7 @@ python bot.py
 
 ## Discord Server First-Time Setup Checklist
 
-After inviting the bot (`bot` + `applications.commands` scopes, `Administrator` permission) and placing its role high in **Server Settings → Roles**:
+After inviting the bot (`bot` + `applications.commands` scopes, `Administrator` permission), enabling **Message Content Intent** under **Bot → Privileged Gateway Intents** in Discord Developer Portal (used by `!sync` and Disboard bump detection), and placing its role high in **Server Settings → Roles**:
 
 1. `/set-owner-role` & `/set-middleman-role`
 2. `/set-vouch-channel #vouches-and-proofs`

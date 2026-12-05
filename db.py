@@ -100,6 +100,20 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS bump_reminders (
+                guild_id INTEGER PRIMARY KEY,
+                channel_id INTEGER,
+                last_bumped_at INTEGER,
+                last_bumped_by INTEGER,
+                next_bump_at INTEGER,
+                reminded INTEGER NOT NULL DEFAULT 1,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                role_ids TEXT
+            )
+            """
+        )
 
         _ensure_columns(
             conn,
@@ -604,3 +618,108 @@ def set_stats_channels(
     update_setting(guild_id, "stats_members_channel_id", members_ch_id)
     update_setting(guild_id, "stats_vouches_channel_id", vouches_ch_id)
     update_setting(guild_id, "stats_volume_channel_id", volume_ch_id)
+
+
+def get_bump_reminder(guild_id: int) -> dict | None:
+    """Fetch bump reminder state and configuration for a guild."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM bump_reminders WHERE guild_id = ?",
+            (guild_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def configure_bump_reminder(
+    guild_id: int,
+    *,
+    enabled: bool | None = None,
+    channel_id: int | None = None,
+    clear_channel: bool = False,
+    role_ids: list[int] | None = None,
+    clear_roles: bool = False,
+) -> dict:
+    """Create or update bump reminder settings for a guild."""
+    existing = get_bump_reminder(guild_id) or {}
+    new_enabled = existing.get("enabled", 1) if enabled is None else (1 if enabled else 0)
+    if clear_channel:
+        new_channel = None
+    elif channel_id is not None:
+        new_channel = channel_id
+    else:
+        new_channel = existing.get("channel_id")
+
+    if clear_roles:
+        new_roles = None
+    elif role_ids is not None:
+        new_roles = ",".join(str(rid) for rid in role_ids) if role_ids else None
+    else:
+        new_roles = existing.get("role_ids")
+
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO bump_reminders (guild_id, channel_id, enabled, role_ids)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+                channel_id = excluded.channel_id,
+                enabled = excluded.enabled,
+                role_ids = excluded.role_ids
+            """,
+            (guild_id, new_channel, new_enabled, new_roles),
+        )
+    return get_bump_reminder(guild_id) or {}
+
+
+def record_bump_event(
+    guild_id: int,
+    channel_id: int,
+    next_bump_at: int,
+    bumped_at: int | None = None,
+    user_id: int | None = None,
+) -> dict:
+    """Record a Disboard bump cooldown target while preserving configured channel/roles."""
+    existing = get_bump_reminder(guild_id)
+    target_channel = (existing.get("channel_id") if existing else None) or channel_id
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO bump_reminders (
+                guild_id, channel_id, last_bumped_at, last_bumped_by, next_bump_at, reminded, enabled
+            )
+            VALUES (?, ?, ?, ?, ?, 0, 1)
+            ON CONFLICT(guild_id) DO UPDATE SET
+                channel_id = COALESCE(bump_reminders.channel_id, excluded.channel_id),
+                last_bumped_at = COALESCE(excluded.last_bumped_at, bump_reminders.last_bumped_at),
+                last_bumped_by = COALESCE(excluded.last_bumped_by, bump_reminders.last_bumped_by),
+                next_bump_at = excluded.next_bump_at,
+                reminded = 0
+            """,
+            (guild_id, target_channel, bumped_at, user_id, next_bump_at),
+        )
+    return get_bump_reminder(guild_id) or {}
+
+
+def get_due_bump_reminders(now_ts: int) -> list[dict]:
+    """Return all enabled guilds whose bump cooldown has expired and has not yet pinged."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM bump_reminders
+            WHERE enabled = 1
+              AND reminded = 0
+              AND next_bump_at IS NOT NULL
+              AND next_bump_at <= ?
+            """,
+            (now_ts,),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
+def mark_bump_reminded(guild_id: int) -> None:
+    """Mark the active bump cycle as reminded so it does not fire repeatedly."""
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE bump_reminders SET reminded = 1 WHERE guild_id = ?",
+            (guild_id,),
+        )
