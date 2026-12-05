@@ -1,0 +1,26 @@
+# Secrets & local environment
+.env
+.env.*
+!.env.example
+
+# Python & virtual environments
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Local SQLite databases (use Railway Persistent Volume via DB_PATH=/data/vouches.db)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

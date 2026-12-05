@@ -1,0 +1,179 @@
+================================================================================
+       TRUSTBRIDGE OFFICIAL BOT — KOMPLETNÝ PREHĽAD A POSTUP SPUSTENIA
+================================================================================
+
+Tento dokument obsahuje kompletný prehľad funkcií tvojho vlastného TrustBridge
+Discord bota, zoznam súborov, príkazov a presný postup spustenia.
+
+--------------------------------------------------------------------------------
+1. ČO VŠETKO TVOJ BOT DOKÁŽE
+--------------------------------------------------------------------------------
+
+A. VOUCH & REPUTAČNÝ SYSTÉM (ako VouchBot, ale v dizajne TrustBridge)
+* /vouch
+  - Používateľ vyberie Middlemana/Tradera, sumu, menu (EUR, USD, LTC, USDT, BTC, SOL),
+    počet hviezdičiek (1–5), komentár a voliteľne priloží screenshot z obchodu (proof).
+  - Ochrana proti zneužitiu:
+    * Zákaz vouchovať sám seba
+    * Zákaz vouchovať botov
+    * Anti-alt kontrola minimálneho veku Discord účtu (predvolene 7 dní)
+  - Všetky dáta sa ukladajú natrvalo do lokálnej SQLite databázy (vouches.db).
+  - Ak je nastavený kanál cez /set-vouch-channel, bot pošle čistý oficiálny
+    embed priamo do #vouches-and-proofs a používateľovi vypíše len súkromné potvrdenie.
+
+* /profile [user]
+  - Zobrazí kompletnú kartu člena/middlemana:
+    * Oficiálny rank rozpoznaný z Discord rolí:
+      - Head Middleman / Founder
+      - Head Middleman
+      - Senior Middleman
+      - Official Middleman
+      - VIP Trader
+      - Verified Trader
+      - Community Member
+    * Celkový počet overených vouchov
+    * Priemerné hodnotenie (napr. 5.00 / 5.00 ⭐)
+    * Celkový zobchodovaný objem rozpísaný podľa mien
+    * Posledné 3 recenzie s komentármi
+
+* /leaderboard
+  - Zobrazí TOP 10 členov servera zoradených podľa počtu vouchov a objemu obchodov.
+* /verify-mm [user_or_id]
+  - Overí, či je daný používateľ alebo Discord ID oficiálny TrustBridge Middleman
+    (ukáže rank, kolaterál, podporované metódy a počet vouchov, alebo upozorní na podvod).
+* /check-user [user]
+  - Zobrazí dôveryhodnosť člena: vek Discord účtu, čas na serveri, počet obchodov,
+    hodnotenie a automatické varovanie pri nových účtoch.
+* /fee-calc [amount]
+  - Vypočíta presný escrow poplatok podľa oficiálnej tabuľky (#💎・fee-structure).
+* Automatické roly po obchode:
+  - 1+ overený obchod -> rola Verified Trader
+  - 10+ overených obchodov -> rola VIP Trader
+
+B. ODOSIELANIE SPRÁV PRIAMO CEZ BOTA (LEN PRE ADMINOV)
+* /say
+  - Pošle bežnú textovú správu za bota do ľubovoľného vybraného kanála.
+  - Podporuje "\n" pre zalomenie riadka a voliteľné "reply_to_id" pre odpoveď
+    na konkrétnu správu v kanáli.
+  - Príkaz je skrytý (ephemeral potvrdenie) — nikto neuvidí, kto správu zadal.
+
+* /embed
+  - Otvorí priamo v Discorde vyskakovací formulár (Modal) pre viacriadkový text.
+  - Polia formulára:
+    1. Title (voliteľný nadpis)
+    2. Description (viacriadkový text s podporou Discord markdownu)
+    3. Color HEX (voliteľná farba rámčeka, predvolená smaragdová #10B981)
+    4. Image / Banner URL (voliteľný obrázok)
+    5. Footer Text (voliteľná pätička)
+  - Pred otvorením okna si vyberieš cieľový kanál a voliteľný ping (@everyone / @here).
+
+C. TAJNÁ CONSOLA & VLASTNÉ VOUCHE (LEN PRE ADMINOV)
+* /vouch-console [channel]
+  - Do zvoleného tajného kanála (napr. #vouch-console) odošle stály ovládací panel
+    s tlačidlom "➕ Create & Send Vouch" (funguje aj po reštarte bota).
+  - Po kliknutí vyberieš cieľový kanál (ľubovoľný na serveri), prípadne člena/middlemana,
+    hodnotenie (1–5 ⭐), či sa má vouch uložiť do štatistík, a otvorí sa formulár,
+    kde ručne vpíšeš meno usera, info o trade, komentár a voliteľnú URL screenshotu.
+  - Vouch sa odošle v úplne rovnakom dizajne ako originálny /vouch embed.
+
+* /custom-vouch
+  - Rýchly admin príkaz na poslanie vytvoreného vouchu do ľubovoľného kanála priamo
+    cez slash príkaz (podporuje aj nahratie screenshotu ako súbor z PC/mobilu).
+
+D. SPRÁVA, TICKET OCHRANA A RESET (LEN PRE OWNERA + MIDDLEMAN /unlock-vouch)
+* /unlock-vouch [middleman] (Middleman alebo Owner)
+  - Spúšťa sa vnútri ticketa po úspešnom dokončení obchodu.
+  - Odomkne daný ticket pre vouchovanie a pridá tlačidlo "⭐ Leave Verified Vouch"
+    (každý účastník môže poslať max. 1 vouch na ticket).
+* /set-owner-role [role] (Len Discord Server Owner)
+  - Nastaví exkluzívnu Owner rolu — bez nej ani iní admini nemôžu spúšťať Owner príkazy.
+* /set-middleman-role [role]
+  - Nastaví rolu oprávnenú odomykať tickety cez /unlock-vouch.
+* /set-ticket-category [category]
+  - Nastaví kategóriu pre aktívne tickety (mimo nej je /vouch blokovaný).
+* /set-vouch-mode [mode]
+  - strict (Ticket + /unlock-vouch, odporúčané), ticket_only, alebo anywhere.
+* /set-vouch-channel [channel]
+  - Nastaví cieľový kanál (napr. #vouches-and-proofs), kam bot posiela všetky vouche.
+* /set-deal-log-channel [channel]
+  - Nastaví #deal-logs pre automatické audit záznamy obchodov.
+* /set-min-account-age [days]
+  - Nastaví minimálny vek účtu v dňoch (0 = vypnuté pre testovanie, odporúčané 7).
+* /delete-vouch [vouch_id]
+  - Odstráni vouch podľa #ID z databázy aj správu z Discordu.
+* /reset-user-vouches [user / custom_name]
+  - Vymaže všetky vouche daného člena z DB, /profile, /leaderboard aj Discord správ.
+* /reset-all-vouches [confirm:RESET]
+  - Kompletne vyčistí všetky vouche servera z DB, leaderboardu aj Discord správ.
+* !sync (núdzový textový príkaz pre Ownera)
+  - Okamžite zosynchronizuje slash príkazy priamo na danom serveri.
+
+--------------------------------------------------------------------------------
+2. ŠTRUKTÚRA SÚBOROV V PRIEČINKU C:\Users\gaspa\Documents\TB\bot
+--------------------------------------------------------------------------------
+* bot.py            -> Hlavný kód bota a všetky slash príkazy
+* db.py             -> SQLite databázová vrstva (ukladanie vouchov a nastavení)
+* .env              -> Súbor pre Discord Bot Token (NIKDY S NIKÝM NEZDIEĽAŤ!)
+* requirements.txt  -> Zoznam potrebných Python knižníc (discord.py, python-dotenv)
+* start_bot.bat     -> Spúšťač na dvojklik vo Windows (používa pripravené .venv)
+* README_NAVOD.txt  -> Stručný návod na inštaláciu a spustenie
+
+--------------------------------------------------------------------------------
+3. POSTUP VYTVORENIA A SPUSTENIA (KROK ZA KROKOM)
+--------------------------------------------------------------------------------
+
+KROK 1: Vytvorenie aplikácie na Discord Developer Portal
+1. Otvor: https://discord.com/developers/applications
+2. Klikni vpravo hore na "New Application" a zadaj názov (napr. TrustBridge Escrow).
+3. V sekcii "General Information":
+   - Nahraj ako App Icon tvoje oficiálne biele TB logo:
+     C:\Users\gaspa\Documents\TB\logos\TrustBridge_Official_Logo_Final.png
+   - Vyplň krátke Bio (Description): "Official TrustBridge Escrow & Reputation System."
+4. V ľavom menu otvor "Bot":
+   - Klikni na "Reset Token" -> potvrď -> skopíruj si vygenerovaný token.
+   - Nižšie v "Privileged Gateway Intents" zapni "Message Content Intent" (kvôli !sync).
+
+KROK 2: Pozvanie bota na server
+1. V ľavom menu otvor "OAuth2" -> "URL Generator".
+2. V časti SCOPES zaškrtni:
+   [x] bot
+   [x] applications.commands
+3. V časti BOT PERMISSIONS zaškrtni:
+   [x] Administrator
+4. Skopíruj vygenerovanú URL adresu úplne dole, otvor ju v prehliadači a pridaj
+   bota na server TrustBridge.
+
+KROK 3: Vloženie tokenu a spustenie
+1. V priečinku C:\Users\gaspa\Documents\TB\bot otvor súbor ".env" v Poznámkovom bloku.
+2. Prepíš riadok:
+   DISCORD_TOKEN=SEM_VLOZ_SVOJ_DISCORD_BOT_TOKEN
+   na:
+   DISCORD_TOKEN=tvoj_skopirovany_token
+   (bez medzier a bez úvodzoviek).
+3. Ulož súbor ".env".
+4. Dvakrát klikni na "start_bot.bat".
+5. Po 2 sekundách uvidíš v konzole:
+   "Logged in as TrustBridge Escrow..."
+
+KROK 4: Prvé nastavenie priamo v Discord chate
+1. Zadaj príkaz:
+   /set-vouch-channel channel:#vouches-and-proofs
+2. (Pre testovanie na alt účte môžeš dočasne nastaviť /set-min-account-age days:0
+   a po otestovaní vrátiť na 7 dní).
+3. Over, či má rola bota v "Server Settings -> Roles" dostatočne vysokú pozíciu
+   a práva posielať správy a embedy v #vouches-and-proofs.
+4. Nastavenie tajnej konzoly (Secret Channel):
+   - Vytvor súkromný kanál (napr. #vouch-console) a v jeho oprávneniach zakáž
+     pre @everyone právo "View Channel" (aby ho videli len admini/owner).
+   - V tom tajnom kanáli spusti príkaz: /vouch-console
+   - Bot tam natrvalo vloží panel s tlačidlom "➕ Create & Send Vouch".
+
+--------------------------------------------------------------------------------
+4. PREVÁDZKA 24/7 (CLOUD HOSTING)
+--------------------------------------------------------------------------------
+Kým beží "start_bot.bat" na tvojom PC, bot funguje priamo z tvojho počítača.
+Pre nepretržitý chod 24/7 (aj keď vypneš počítač):
+- Nahraj súbory bot.py, db.py, requirements.txt (a nastav DISCORD_TOKEN v env
+  premenných) na lacný bot hosting (napr. SparkedHost, PebbleHost ~1-2 €/mesiac,
+  alebo vlastné VPS).
+================================================================================
