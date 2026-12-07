@@ -16,6 +16,8 @@ Official reputation, escrow utility, verification, and administration Discord bo
   - Built-in escrow fee calculator (`/fee-calc`) matching `trstbrdg.live`.
 - **Disboard 2h Bump Reminder (`/set-bump-reminder`, `/bump-status`)**
   - Automatically detects successful Disboard `/bump` responses, tracks the 2-hour cooldown persistently in SQLite (survives Railway restarts), and pings `@Owner`, `@Executive`, `@Senior Moderator`, and `@Moderator` as soon as the cooldown expires.
+- **Official Discord → Telegram Monitor (`/telegram-test` + Telegram bot commands)**
+  - Legally replaces single-account monitoring directly through official Discord Bot API events: alerts Telegram on role pings, direct mentions, keywords (`scam`, `refund`, `urgent`, `ban`), self-promo/invite links, new ticket channels (`ticket-`/`ticket_`), and member joins/leaves, plus a `23:59` daily summary and bidirectional Telegram commands (`/status`, `/available`, `/off`, `/oncall`, `/pause`, `/resume`, `/quiet`, `/roles`, `/summary`, `/test`).
 - **Owner / Admin Controls & Console**
   - Secret admin panel (`/vouch-console`) with persistent modal workflows and `/custom-vouch`.
   - Branded messaging (`/say`, `/embed`) and live locked server stats voice channels (`/setup-stats-channels`, `/refresh-stats`, `/remove-stats-channels`).
@@ -26,14 +28,16 @@ Official reputation, escrow utility, verification, and administration Discord bo
 
 ```text
 .
-├── bot.py            # Main Discord bot entrypoint & slash commands
-├── db.py             # SQLite persistence layer (respects DB_PATH env var)
-├── requirements.txt  # Python dependencies (discord.py, python-dotenv)
-├── Procfile          # Worker process definition for PaaS deployments
-├── railway.toml      # Railway Railpack build & worker start config
-├── .env.example      # Environment variable template (safe to commit)
-├── .gitignore        # Excludes .env, .venv, __pycache__, and local *.db files
-└── README.md         # Documentation & Railway deployment guide
+├── bot.py                # Main Discord bot entrypoint & slash commands
+├── db.py                 # SQLite persistence layer (respects DB_PATH env var)
+├── telegram_monitor.py   # Discord -> Telegram alerts, commands & daily summary module
+├── monitor_config.json   # Guild, category, role, keyword & self-promo monitor settings
+├── requirements.txt      # Python dependencies (discord.py, python-dotenv)
+├── Procfile              # Worker process definition for PaaS deployments
+├── railway.toml          # Railway Railpack build & worker start config
+├── .env.example          # Environment variable template (safe to commit)
+├── .gitignore            # Excludes .env, .venv, __pycache__, and local *.db files
+└── README.md             # Documentation & Railway deployment guide
 ```
 
 ---
@@ -78,6 +82,7 @@ Official reputation, escrow utility, verification, and administration Discord bo
 | `/refresh-stats` | Force an immediate refresh of the server stats channels. |
 | `/remove-stats-channels` | Remove server stats channels and disable auto-updates. |
 | `/set-bump-reminder` | Configure the Disboard 2h bump reminder channel, status, and ping roles. |
+| `/telegram-test` | Send a test Telegram alert and verify Telegram Monitor status. |
 | `/delete-vouch <vouch_id>` | Remove a specific vouch from SQLite and Discord. |
 | `/reset-user-vouches` | Clear all vouches for a user from DB, stats, and Discord messages. |
 | `/reset-all-vouches <confirm>` | Reset all server vouches (`confirm: RESET`). |
@@ -97,9 +102,11 @@ Because Railway containers use ephemeral filesystems by default, attach a **Volu
      /data
      ```
 3. **Configure Environment Variables (`Variables` tab):**
-   Add the following two variables:
+   Add the following variables:
    - `DISCORD_TOKEN` = `<your Discord bot token>`
    - `DB_PATH` = `/data/vouches.db`
+   - `TELEGRAM_BOT_TOKEN` = `<your @BotFather token>` *(optional — enables Telegram Monitor)*
+   - `TELEGRAM_CHAT_ID` = `8955258127` *(optional override for `monitor_config.json`)*
 4. **Verify Worker Config:**
    - Both `Procfile` (`worker: python bot.py`) and `railway.toml` (`startCommand = "python bot.py"`) are already configured.
    - Ensure **Public Networking** is disabled (Discord bots use WebSocket Gateway and do not expose an HTTP port).
@@ -128,7 +135,7 @@ python bot.py
 
 ## Discord Server First-Time Setup Checklist
 
-After inviting the bot (`bot` + `applications.commands` scopes, `Administrator` permission), enabling **Message Content Intent** under **Bot → Privileged Gateway Intents** in Discord Developer Portal (used by `!sync` and Disboard bump detection), and placing its role high in **Server Settings → Roles**:
+After inviting the bot (`bot` + `applications.commands` scopes, `Administrator` permission), enabling both **Message Content Intent** and **Server Members Intent** under **Bot → Privileged Gateway Intents** in Discord Developer Portal (used by `!sync`, Disboard bump detection, and the Telegram monitor), and placing its role high in **Server Settings → Roles**:
 
 1. `/set-owner-role` & `/set-middleman-role`
 2. `/set-vouch-channel #vouches-and-proofs`

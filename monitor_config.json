@@ -1,0 +1,72 @@
+{
+  "guild_id": 1570484263793590442,
+  "category_ids": [
+    1570697702650679416,
+    1571924297096757399,
+    1571924480719323177,
+    1571924950242173069,
+    1571943816892522506
+  ],
+  "role_ids": [
+    1570756637948383284,
+    1571954197992050728,
+    1571954404024647770,
+    1571966622179262574,
+    1571954848650240150
+  ],
+  "main_user_id": 1514199848964980797,
+  "ticket_category_ids": [
+    1570697702650679416,
+    1571924297096757399,
+    1571924480719323177,
+    1571924950242173069,
+    1571943816892522506
+  ],
+  "ticket_name_prefixes": [
+    "ticket-",
+    "ticket_"
+  ],
+  "ticket_require_prefix": true,
+  "keyword_alert_words": [
+    "scam",
+    "scams",
+    "scammer",
+    "scammers",
+    "scamming",
+    "scammed",
+    "refund",
+    "refunds",
+    "refunded",
+    "refunding",
+    "urgent",
+    "urgency",
+    "ban",
+    "bans",
+    "banning",
+    "banned"
+  ],
+  "self_promo_action": "log",
+  "self_promo_scan_all_channels": true,
+  "self_promo_exempt_channel_ids": [],
+  "self_promo_phrases": [
+    "join my server",
+    "join my discord",
+    "check my bio",
+    "dm me",
+    "dms open",
+    "selling",
+    "buy my",
+    "my shop",
+    "promo",
+    "advertising",
+    "advertise",
+    "vouch for me",
+    "cheap prices",
+    "best prices"
+  ],
+  "daily_summary_enabled": true,
+  "daily_summary_time": "23:59",
+  "ignore_bot_members": true,
+  "telegram_chat_id": "8955258127",
+  "ignore_bots": true
+}

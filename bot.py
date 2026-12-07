@@ -5,6 +5,7 @@ import os
 import re
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import discord
 from discord import app_commands, ui
@@ -12,6 +13,7 @@ from discord.ext import commands, tasks
 from dotenv import load_dotenv
 
 import db
+from telegram_monitor import TelegramMonitor
 
 load_dotenv()
 
@@ -1233,12 +1235,15 @@ class TrustBridgeBot(commands.Bot):
     def __init__(self) -> None:
         intents = discord.Intents.default()
         intents.message_content = True
+        intents.members = True
         super().__init__(command_prefix="!", intents=intents, help_command=None)
         self.last_stats_sync: dict[int, float] = {}
         self.pending_stats_tasks: dict[int, asyncio.Task] = {}
+        self.telegram_monitor: TelegramMonitor | None = None
 
     async def setup_hook(self) -> None:
         db.init_db()
+        self.telegram_monitor = TelegramMonitor.from_env(self, Path(__file__).parent)
         self.add_view(VouchConsoleView())
         self.add_view(TicketUnlockView())
         await self.tree.sync()
@@ -1253,12 +1258,37 @@ class TrustBridgeBot(commands.Bot):
             self.stats_refresh_loop.start()
         if not self.bump_reminder_loop.is_running():
             self.bump_reminder_loop.start()
+        if self.telegram_monitor:
+            await self.telegram_monitor.start()
         print(f"Logged in as {self.user} (ID: {self.user.id}) — {len(self.guilds)} server(s)")
+
+    async def close(self) -> None:
+        if self.telegram_monitor:
+            await self.telegram_monitor.stop()
+        await super().close()
 
     async def on_message(self, message: discord.Message) -> None:
         if message.guild and message.author.id == DISBOARD_BOT_ID:
             await self._handle_disboard_message(message)
+        if self.telegram_monitor:
+            await self.telegram_monitor.handle_message(message)
         await self.process_commands(message)
+
+    async def on_guild_channel_create(self, channel: discord.abc.GuildChannel) -> None:
+        if self.telegram_monitor:
+            await self.telegram_monitor.handle_ticket_channel(channel)
+
+    async def on_thread_create(self, thread: discord.Thread) -> None:
+        if self.telegram_monitor:
+            await self.telegram_monitor.handle_ticket_channel(thread)
+
+    async def on_member_join(self, member: discord.Member) -> None:
+        if self.telegram_monitor:
+            await self.telegram_monitor.handle_member(member, joined=True)
+
+    async def on_member_remove(self, member: discord.Member) -> None:
+        if self.telegram_monitor:
+            await self.telegram_monitor.handle_member(member, joined=False)
 
     async def _handle_disboard_message(self, message: discord.Message) -> None:
         guild = message.guild
@@ -2356,6 +2386,34 @@ async def bump_status_cmd(interaction: discord.Interaction) -> None:
         footer_text="TrustBridge Auto Bump Reminder",
     )
     await interaction.response.send_message(embed=embed, ephemeral=True)
+
+
+@bot.tree.command(name="telegram-test", description="[Owner] Send a test alert and inspect Telegram Monitor status.")
+@app_commands.default_permissions(administrator=True)
+async def telegram_test_cmd(interaction: discord.Interaction) -> None:
+    if not await require_owner(interaction):
+        return
+    await interaction.response.defer(ephemeral=True)
+    mon = bot.telegram_monitor
+    if not mon:
+        await interaction.followup.send(
+            "⚠️ **Telegram Monitor is inactive.**\n"
+            "Set `TELEGRAM_BOT_TOKEN` (and optional `TELEGRAM_CHAT_ID`) in Railway Variables / `.env` and restart the bot.",
+            ephemeral=True,
+        )
+        return
+    try:
+        await mon.send_direct(
+            f"<b>✅ TrustBridge Test Alert</b>\n"
+            f"Triggered by @{interaction.user.name} from <b>{interaction.guild.name}</b>."
+        )
+        await interaction.followup.send(
+            f"✅ Test alert sent to Telegram chat `{mon.config.telegram_chat_id}`!\n"
+            f"• Monitored categories: `{len(mon.config.category_ids)}` | roles: `{len(mon.config.role_ids)}`",
+            ephemeral=True,
+        )
+    except Exception as exc:
+        await interaction.followup.send(f"❌ Telegram send failed: `{exc}`", ephemeral=True)
 
 
 @bot.tree.command(name="delete-vouch", description="[Owner] Remove a fraudulent or mistaken vouch by its ID.")

@@ -114,6 +114,44 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS monitor_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts_utc TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                tags TEXT NOT NULL DEFAULT '',
+                category_id INTEGER,
+                category_name TEXT NOT NULL DEFAULT '',
+                channel_id INTEGER,
+                channel_name TEXT NOT NULL DEFAULT '',
+                user_id INTEGER,
+                user_name TEXT NOT NULL DEFAULT '',
+                content TEXT NOT NULL DEFAULT '',
+                link TEXT NOT NULL DEFAULT '',
+                suppressed INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_monitor_events_ts ON monitor_events(ts_utc)")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS monitor_kv (
+                key TEXT PRIMARY KEY,
+                value TEXT
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS monitor_staff (
+                user_id INTEGER PRIMARY KEY,
+                name TEXT NOT NULL,
+                available INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
 
         _ensure_columns(
             conn,
