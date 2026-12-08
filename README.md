@@ -15,7 +15,7 @@ Official reputation, escrow utility, verification, and administration Discord bo
   - Official Middleman verifier (`/verify-mm`) showing verified collateral & accepted payment methods.
   - Built-in escrow fee calculator (`/fee-calc`) matching `trstbrdg.live`.
 - **Disboard 2h Bump Reminder (`/set-bump-reminder`, `/bump-status`)**
-  - Automatically detects successful Disboard `/bump` responses, tracks the 2-hour cooldown persistently in SQLite (survives Railway restarts), and pings `@Owner`, `@Executive`, `@Senior Moderator`, and `@Moderator` as soon as the cooldown expires.
+  - Automatically detects successful Disboard `/bump` responses, tracks the 2-hour cooldown persistently in SQLite (survives Railway restarts), and sends confirmations and reminders to the fixed staff channel `1579968686671007799`.
 - **Official Discord → Telegram Monitor (`/telegram-test` + Telegram bot commands)**
   - Legally replaces single-account monitoring directly through official Discord Bot API events: alerts Telegram on role pings, direct mentions, keywords (`scam`, `refund`, `urgent`, `ban`), self-promo/invite links, new ticket channels (`ticket-`/`ticket_`), and member joins/leaves, plus a `23:59` daily summary and bidirectional Telegram commands (`/status`, `/available`, `/off`, `/oncall`, `/pause`, `/resume`, `/quiet`, `/roles`, `/summary`, `/test`).
 - **Owner / Admin Controls & Console**
@@ -81,7 +81,7 @@ Official reputation, escrow utility, verification, and administration Discord bo
 | `/setup-stats-channels` | Create top locked server stats channels. |
 | `/refresh-stats` | Force an immediate refresh of the server stats channels. |
 | `/remove-stats-channels` | Remove server stats channels and disable auto-updates. |
-| `/set-bump-reminder` | Configure the Disboard 2h bump reminder channel, status, and ping roles. |
+| `/set-bump-reminder` | Enable or disable the Disboard 2h reminder and configure ping roles. Notifications go to staff channel `1579968686671007799`. |
 | `/telegram-test` | Send a test Telegram alert and verify Telegram Monitor status. |
 | `/delete-vouch <vouch_id>` | Remove a specific vouch from SQLite and Discord. |
 | `/reset-user-vouches` | Clear all vouches for a user from DB, stats, and Discord messages. |

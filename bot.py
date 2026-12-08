@@ -28,6 +28,7 @@ VIP_TRADER_THRESHOLD = 10
 STATS_REFRESH_COOLDOWN_SEC = 360
 DISBOARD_BOT_ID = 302050872383242240
 DISBOARD_COOLDOWN_SEC = 7200
+BUMP_NOTIFICATION_CHANNEL_ID = 1579968686671007799
 BUMP_WAIT_MINUTES_RE = re.compile(r"(\d+)\s+minutes?", re.IGNORECASE)
 ROLE_MENTION_OR_ID_RE = re.compile(r"(?:<@&)?(\d{15,22})>?")
 
@@ -1230,6 +1231,19 @@ def _extract_disboard_text(message: discord.Message) -> str:
     return " ".join(parts).lower().strip()
 
 
+async def get_bump_notification_channel(guild: discord.Guild) -> discord.TextChannel | None:
+    """Return the fixed staff channel used for all Disboard bump notifications."""
+    channel = guild.get_channel(BUMP_NOTIFICATION_CHANNEL_ID)
+    if channel is None:
+        try:
+            channel = await guild.fetch_channel(BUMP_NOTIFICATION_CHANNEL_ID)
+        except (discord.Forbidden, discord.HTTPException):
+            return None
+    if isinstance(channel, discord.TextChannel) and channel.guild.id == guild.id:
+        return channel
+    return None
+
+
 class TrustBridgeBot(commands.Bot):
     """Custom Discord bot powering TrustBridge Escrow vouches and communications."""
 
@@ -1329,11 +1343,13 @@ class TrustBridgeBot(commands.Bot):
             )
             roles = resolve_bump_ping_roles(guild, updated_cfg)
             roles_label = " ".join(r.name for r in roles) if roles else "Staff"
+            target_channel = await get_bump_notification_channel(guild)
             try:
-                await message.channel.send(
-                    f"✅ **Disboard bump recorded!** Next reminder <t:{next_ts}:R> "
-                    f"(will ping **{roles_label}**)."
-                )
+                if target_channel:
+                    await target_channel.send(
+                        f"✅ **Disboard bump recorded!** Next reminder <t:{next_ts}:R> "
+                        f"(will ping **{roles_label}**)."
+                    )
             except (discord.Forbidden, discord.HTTPException):
                 pass
         elif wait_minutes is not None and (not cfg or cfg.get("reminded", 1) == 1):
@@ -1362,9 +1378,8 @@ class TrustBridgeBot(commands.Bot):
             guild = self.get_guild(guild_id)
             if not guild:
                 continue
-            channel_id = row.get("channel_id")
-            channel = guild.get_channel(channel_id) if channel_id else None
-            if not isinstance(channel, discord.TextChannel):
+            channel = await get_bump_notification_channel(guild)
+            if channel is None:
                 continue
             roles = resolve_bump_ping_roles(guild, row)
             mentions = " ".join(r.mention for r in roles) if roles else "@here"
@@ -2291,17 +2306,15 @@ async def remove_stats_channels_cmd(interaction: discord.Interaction) -> None:
     await interaction.followup.send(f"🗑️ Removed **{removed}** stats channel(s)/category.", ephemeral=True)
 
 
-@bot.tree.command(name="set-bump-reminder", description="[Owner] Configure the Disboard 2h bump reminder channel and ping roles.")
+@bot.tree.command(name="set-bump-reminder", description="[Owner] Configure the Disboard 2h bump reminder and ping roles.")
 @app_commands.default_permissions(administrator=True)
 @app_commands.describe(
     enabled="Enable or disable automatic 2h Disboard bump reminders (default: True)",
-    channel="Channel where bump reminders should be sent (defaults to channel where /bump was run)",
     roles="Optional: paste @Role mentions or IDs, or type 'auto' for @Owner @Executive @Senior Moderator @Moderator",
 )
 async def set_bump_reminder_cmd(
     interaction: discord.Interaction,
     enabled: bool = True,
-    channel: discord.TextChannel | None = None,
     roles: str | None = None,
 ) -> None:
     if not await require_owner(interaction):
@@ -2332,19 +2345,17 @@ async def set_bump_reminder_cmd(
     cfg = db.configure_bump_reminder(
         guild.id,
         enabled=enabled,
-        channel_id=channel.id if channel else None,
+        channel_id=BUMP_NOTIFICATION_CHANNEL_ID,
         role_ids=parsed_role_ids,
         clear_roles=clear_roles,
     )
     resolved_roles = resolve_bump_ping_roles(guild, cfg)
     roles_display = ", ".join(r.mention for r in resolved_roles) if resolved_roles else "None matched (`@Owner`, `@Executive`, `@Senior Moderator`, `@Moderator`)"
-    ch_id = cfg.get("channel_id")
-    ch_display = f"<#{ch_id}>" if ch_id else "Auto-detect on next `/bump`"
     state_label = "ENABLED" if cfg.get("enabled", 1) else "DISABLED"
 
     await interaction.response.send_message(
         f"✅ **Disboard Bump Reminder `{state_label}`**\n"
-        f"• **Channel:** {ch_display}\n"
+        f"• **Channel:** <#{BUMP_NOTIFICATION_CHANNEL_ID}>\n"
         f"• **Ping Roles:** {roles_display}",
         ephemeral=True,
     )
@@ -2371,11 +2382,10 @@ async def bump_status_cmd(interaction: discord.Interaction) -> None:
             countdown = "**Ready now!** Run `/bump`!"
         else:
             countdown = f"<t:{next_ts}:R> (at <t:{next_ts}:t>)"
-        ch_display = f"<#{cfg['channel_id']}>" if cfg.get("channel_id") else "Not set"
         desc = (
             f"**Status:** {'Enabled' if cfg.get('enabled', 1) else 'Disabled'}\n"
             f"**Next Bump:** {countdown}\n"
-            f"**Reminder Channel:** {ch_display}\n"
+            f"**Reminder Channel:** <#{BUMP_NOTIFICATION_CHANNEL_ID}>\n"
             f"**Roles Pinged:** {roles_display}"
         )
 
