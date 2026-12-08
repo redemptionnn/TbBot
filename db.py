@@ -31,7 +31,13 @@ def _ensure_columns(conn: sqlite3.Connection, table: str, columns: tuple[tuple[s
 
 def init_db() -> None:
     """Create required database tables and apply lightweight column migrations."""
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    global DB_PATH
+    try:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        fallback = Path(__file__).parent / "vouches.db"
+        print(f"⚠️ Could not access DB_PATH ({DB_PATH}): {exc}. Falling back to {fallback}")
+        DB_PATH = fallback
     with get_conn() as conn:
         conn.execute(
             """

@@ -3,6 +3,7 @@
 import asyncio
 import os
 import re
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1234,8 +1235,8 @@ class TrustBridgeBot(commands.Bot):
 
     def __init__(self) -> None:
         intents = discord.Intents.default()
-        intents.message_content = True
-        intents.members = True
+        intents.message_content = os.getenv("TB_NO_MSG_INTENT", "") != "1"
+        intents.members = os.getenv("TB_NO_MEMBERS_INTENT", "") != "1"
         super().__init__(command_prefix="!", intents=intents, help_command=None)
         self.last_stats_sync: dict[int, float] = {}
         self.pending_stats_tasks: dict[int, asyncio.Task] = {}
@@ -2542,7 +2543,24 @@ def main() -> None:
         raise RuntimeError(
             "Missing DISCORD_TOKEN in .env file! Open .env and paste your Discord Bot Token."
         )
-    bot.run(token)
+    try:
+        bot.run(token)
+    except discord.PrivilegedIntentsRequired:
+        if os.getenv("TB_NO_MEMBERS_INTENT", "") != "1":
+            print(
+                "⚠️ Server Members Intent is disabled in Discord Developer Portal! "
+                "Restarting without members intent (enable it for join/leave alerts)."
+            )
+            os.environ["TB_NO_MEMBERS_INTENT"] = "1"
+            os.execv(sys.executable, [sys.executable, *sys.argv])
+        elif os.getenv("TB_NO_MSG_INTENT", "") != "1":
+            print(
+                "⚠️ Message Content Intent is disabled in Discord Developer Portal! "
+                "Restarting with default intents only (enable it for !sync, Disboard text & Telegram keywords)."
+            )
+            os.environ["TB_NO_MSG_INTENT"] = "1"
+            os.execv(sys.executable, [sys.executable, *sys.argv])
+        raise
 
 
 if __name__ == "__main__":
