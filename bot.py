@@ -1374,12 +1374,20 @@ class TrustBridgeBot(commands.Bot):
         now_ts = int(time.time())
         for row in db.get_due_bump_reminders(now_ts):
             guild_id = row["guild_id"]
-            db.mark_bump_reminded(guild_id)
             guild = self.get_guild(guild_id)
             if not guild:
+                print(
+                    f"Disboard bump reminder not sent: guild {guild_id} is unavailable.",
+                    file=sys.stderr,
+                )
                 continue
             channel = await get_bump_notification_channel(guild)
             if channel is None:
+                print(
+                    f"Disboard bump reminder not sent: staff channel {BUMP_NOTIFICATION_CHANNEL_ID} "
+                    f"is unavailable in guild {guild_id}.",
+                    file=sys.stderr,
+                )
                 continue
             roles = resolve_bump_ping_roles(guild, row)
             mentions = " ".join(r.mention for r in roles) if roles else "@here"
@@ -1397,10 +1405,20 @@ class TrustBridgeBot(commands.Bot):
                 await channel.send(
                     content=mentions,
                     embed=embed,
-                    allowed_mentions=discord.AllowedMentions(roles=True, everyone=False, users=False),
+                    allowed_mentions=discord.AllowedMentions(
+                        roles=True,
+                        everyone=not roles,
+                        users=False,
+                    ),
                 )
-            except (discord.Forbidden, discord.HTTPException):
-                pass
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                print(
+                    f"Disboard bump reminder send failed in channel {channel.id} "
+                    f"for guild {guild_id}: {type(exc).__name__}: {exc}",
+                    file=sys.stderr,
+                )
+            else:
+                db.mark_bump_reminded(guild_id)
 
     @bump_reminder_loop.before_loop
     async def _before_bump_loop(self) -> None:
